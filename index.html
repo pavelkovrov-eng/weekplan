@@ -391,6 +391,11 @@ input[type=time],input[type=date]{font-variant-numeric:tabular-nums;direction:lt
 #frm .fslot{min-height:46px;display:grid;align-items:center} /* one row, always there: the weekly switch, or a deadline's course and status */
 #frm .due2{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}#frm .due2:not(:has(.fld:not([hidden]))){display:none}
 #frm .swrow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;font-weight:600;cursor:pointer}#frm .swrow[hidden]{display:none}
+#frm .swrow>label{flex:1;min-height:44px;display:flex;align-items:center;cursor:pointer}
+#frm .funt{display:flex;align-items:center;border-radius:999px;background:var(--accent-soft);color:var(--accent-text);font-size:14px}#frm .funt[hidden]{display:none} /* the end date of a weekly item: a pill in the switch's row, only while it is on */
+#frm .funt label{position:relative;display:flex;align-items:center;min-height:44px;padding-inline:14px;cursor:pointer;white-space:nowrap}#frm .funt label:focus-within{outline:2px solid var(--accent);border-radius:999px}
+#frm .funt input{position:absolute;inset:0;width:100%;height:100%;min-height:0;opacity:0;padding:0;border:0;cursor:pointer}
+#frm .funt button{border:0;background:none;color:inherit;font:inherit;min-width:40px;min-height:44px;cursor:pointer}#frm .funt button[hidden]{display:none}
 #frm .sw{-webkit-appearance:none;appearance:none;flex:none;width:50px;height:30px;border-radius:999px;background:var(--border-dark);position:relative;cursor:pointer;transition:background-color .2s;margin:0}
 #frm .sw::after{content:'';position:absolute;top:3px;inset-inline-start:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0/.3);transition:inset-inline-start .25s var(--ez-spring)}
 #frm .sw:checked{background:var(--accent)}#frm .sw:checked::after{inset-inline-start:23px}
@@ -707,7 +712,7 @@ dialog{border-radius:24px}.btn{border-radius:14px}.dstrip button{border-radius:1
       <div id="fDayF" hidden><select id="fDay" aria-label="יום"></select></div>
     </div>
     <div class="fslot">
-      <label class="swrow" id="fWeekF"><span>חוזר כל שבוע</span><input type="checkbox" id="fRec" class="sw"></label>
+      <div class="swrow" id="fWeekF"><label for="fRec">חוזר כל שבוע</label><span class="funt" id="fUntilF" hidden><label><span id="fUntilT">בלי סיום</span><input type="date" id="fUntil" aria-label="תאריך סיום"></label><button type="button" id="fUntilX" aria-label="בלי תאריך סיום" hidden>✕</button></span><input type="checkbox" id="fRec" class="sw"></div>
       <div class="row2 due2"><div class="fld" id="fCourseF" hidden><select id="fCourse" aria-label="מקצוע"></select></div><div class="fld" id="fStatusF" hidden><select id="fStatus" aria-label="סטטוס"></select></div></div>
     </div>
     <input type="text" id="fTitle" maxlength="60" autocomplete="off" aria-label="כותרת">
@@ -994,6 +999,7 @@ function onboardDocs(a,now){ // the answers of the opening screens -> {profile, 
   const lv=ok?String(e.level||'').trim().slice(0,30):'';
   return{profile,items:ok?[{kind:'other',title:'אנגלית'+(lv?' '+lv:''),day:e.d,start:e.s,end:e.e,week:'both',note:'',updated:now,skip:[],from:sunOf(new Date(now).toISOString().slice(0,10))}]:[]}; // from: the week the student joined
 }
+const lastOcc=(until,day)=>addDays(until,-((dow(until)-Number(day)+7)%7)); // the last date of that weekday on or before until
 const isRec=x=>x.week==='A'||x.week==='B'||x.week==='both'; // recurring every week (A/B are docs of the retired rotation)
 const lastSun=sunOf(ERA.last);
 const clampSun=s=>s<sunOf(ERA.start)?sunOf(ERA.start):s>lastSun?lastSun:s; // own line: test.mjs exports only the first name per const
@@ -1084,7 +1090,7 @@ function evsForWeek(sun,items,skipId){
     let d,date;
     if(isRec(it)){
       d=Number(it.day);if(!(d>=0&&d<=6))return;date=addDays(sun,d);
-      if(Array.isArray(it.skip)&&it.skip.includes(date)||sun<sunOf(isoOk(it.from)?it.from:REC0))return; // a weekly item shows from the week of its first occurrence on (a week, so moving it to an earlier weekday keeps that week)
+      if(Array.isArray(it.skip)&&it.skip.includes(date)||sun<sunOf(isoOk(it.from)?it.from:REC0)||isoOk(it.until)&&sun>sunOf(it.until))return; // a weekly item shows from the week of its first occurrence to the week of its last one (until, optional); weeks, so moving it to another weekday keeps both
     }else if(isoOk(it.date)&&sunOf(it.date)===sun){date=it.date;d=dow(date)}
     else return;
     const[s,e]=span(it.start,it.end),kind=KINDS[it.kind]?it.kind:'other';
@@ -1182,7 +1188,7 @@ function toDoc(f,sun){
   if(f.kind==='task')return{...b,done:STAT[f.status]?f.status==='done':!!f.done,...(courseOk(f.course)&&{course:f.course})}; // no date, no times
   if(f.kind==='due')return{...b,date:date(),start:okTime(f.start)?f.start:'23:59',done:STAT[f.status]?f.status==='done':!!f.done,...(courseOk(f.course)&&{course:f.course}),...(f.mid&&{mid:f.mid}),...(f.mat&&{mat:f.mat})}; // f.status (the dialog's select) wins over f.done; mid = the Moodle uid of a synced deadline
   if(f.week==='date')return{...b,date:date(),start:f.start,end:f.end};
-  return{...b,day:f.day,start:f.start,end:f.end,week:f.week,skip:f.skip||[],from:isoOk(f.from)?f.from:addDays(sun,f.day)}; // from = the first week it shows (a new series starts in the week it was added)
+  return{...b,day:f.day,start:f.start,end:f.end,week:f.week,skip:f.skip||[],from:isoOk(f.from)?f.from:addDays(sun,f.day),...(isoOk(f.until)&&{until:lastOcc(f.until,f.day)})}; // until = the last occurrence, none = no end; from = the first week it shows (a new series starts in the week it was added)
 }
 function detach(prev,f,sun,occ){ // editing one occurrence of a series into a one-off/deadline: new dated doc + skip on the series
   const{id,...rest}=prev;return{one:toDoc(f,sun),series:{...rest,skip:[...(prev.skip||[]),occ],updated:f.updated}};
@@ -1682,10 +1688,11 @@ const dlg=$('#dlg'),frm=$('#frm');
 $('#kindChips').innerHTML=['due','task','study','open','close','other'].map(k=>[k,KINDS[k]]).map(([k,v])=>`<label data-shift="${v.shift?1:0}"><input type="radio" name="fKind" value="${k}" id="fk_${k}">${v.short}</label>`).join('');
 $('#fDay').innerHTML=DAYS.map((d,i)=>`<option value="${i}">${d}</option>`).join('');
 $('#fDays').innerHTML=DAYI.map((l,i)=>`<button type="button" data-d="${i}" aria-label="${DAYS[i]}" aria-pressed="false">${l}</button>`).join(''); // the week's days: a tap picks the day (dated: in the week of the picked date)
-$('#fDays').addEventListener('click',x=>{const b=x.target.closest('[data-d]');if(!b)return;const fd=$('#fDate');$('#fDay').value=b.dataset.d;if(isDated())fd.value=clampDay(addDays(isoOk(fd.value)?sunOf(fd.value):editSun,Number(b.dataset.d)));syncFields();hint()});
+$('#fDays').addEventListener('click',x=>{const b=x.target.closest('[data-d]');if(!b)return;const fd=$('#fDate');$('#fDay').value=b.dataset.d;if(isoOk($('#fUntil').value))$('#fUntil').value=addDays(sunOf($('#fUntil').value),Number(b.dataset.d));if(isDated())fd.value=clampDay(addDays(isoOk(fd.value)?sunOf(fd.value):editSun,Number(b.dataset.d)));syncFields();hint()});
 function daysSync(){const dt=isDated(),v=$('#fDate').value,d=dt?isoOk(v)?dow(v):-1:Number($('#fDay').value);
   $('#fDays').querySelectorAll('[data-d]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.d===d)));
-  $('#fWhen').textContent=d<0?'בחר תאריך':dt?'יום '+DAYS[d]+' '+dm(v):'כל יום '+DAYS[d]}
+  $('#fWhen').textContent=d<0?'בחר תאריך':dt?'יום '+DAYS[d]+' '+dm(v):'כל יום '+DAYS[d];
+  const u=$('#fUntil').value,on=isoOk(u);$('#fUntilF').hidden=getWeek()==='date';$('#fUntilX').hidden=!on;$('#fUntilT').textContent=on&&d>=0?'עד '+dmy(lastOcc(u,d)):'בלי סיום'} // the pill names the real last occurrence
 const getKind=()=>(frm.querySelector('input[name=fKind]:checked')||{}).value||'open';
 const getWeek=()=>$('#fRec').checked?'both':'date'; // "חוזר כל שבוע": a weekly item, otherwise one date
 function lastOf(kind){return items.filter(it=>it.kind===kind&&okTime(it.start)&&okTime(it.end)).sort((a,b)=>(b.updated||0)-(a.updated||0))[0]}
@@ -1705,7 +1712,9 @@ function setWeek(w){$('#fRec').checked=w==='A'||w==='B'||w==='both'} // A/B docs
 const COURSE_OPTS=[...new Set(Object.values(COURSE))].map(c=>`<option value="${esc(c)}">${esc(CSHORT[c]||c)}</option>`).join(''); // one option per course colour id (a follow-up course shares its id)
 $('#fCourse').innerHTML='<option value="">בלי מקצוע</option>'+COURSE_OPTS;
 $('#fStatus').innerHTML=Object.entries(STAT).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-$('#fDate').min=ERA.start;$('#fDate').max=ERA.last;
+$('#fDate').min=$('#fUntil').min=ERA.start;$('#fDate').max=$('#fUntil').max=ERA.last;
+for(const i of ['#fDate','#fUntil'])$(i).addEventListener('click',x=>{if(!PHQ.matches)try{x.currentTarget.showPicker()}catch(e){}}); // the input is invisible: on a desktop a click has to open the calendar itself
+$('#fUntilX').addEventListener('click',()=>{$('#fUntil').value='';syncFields();hint()});
 let dated=false; // true while the date field (not the weekday select) is the one in use: a deadline, or "only on this date"
 const isDated=()=>getKind()!=='task'&&(getKind()==='due'||getWeek()==='date'); // a task has no date at all
 let preKey='',endTouched=false,prevS='',prevE=''; // endTouched: the end was typed by hand, so changing the start no longer drags it along
@@ -1734,7 +1743,7 @@ function openAdd(pre={}){
   else{const f=firstPre();$('#fStart').value=f?f.s:'18:00';$('#fEnd').value=f&&f.e?f.e:'21:00'}
   if(pre.start!=null&&pre.end!=null)$('#fEnd').value=fm(pre.end); // a block drawn in the grid
   addTimes={s:$('#fStart').value,e:$('#fEnd').value};endTouched=false;prevS=$('#fStart').value;prevE=$('#fEnd').value;preKey='';prePill.reset();
-  setWeek('date'); // a new item is one date unless "חוזר כל שבוע" is ticked
+  $('#fUntil').value='';setWeek('date'); // a new item is one date unless "חוזר כל שבוע" is ticked
   dated=isDated();$('#fDate').value=clampDay(addDays(sun,Number($('#fDay').value)));$('#fCourse').value='';$('#fStatus').value='todo';
   $('#dlgTitle').textContent='הוספה';$('#fDel').hidden=true;$('#fSkip').hidden=true;resetDel();$('#fErr').hidden=true;
   syncFields();hint();dlg.showModal();lockH();
@@ -1748,7 +1757,7 @@ function openEdit(id,sun=viewSun){ // sun: the week of the clicked occurrence
   setKind(KINDS[it.kind]?it.kind:'other');$('#fTitle').value=it.title&&it.title!==KINDS[it.kind]?.label?it.title:'';
   $('#fDay').value=String(it.date?dow(it.date):it.day);$('#fStart').value=it.start||'';$('#fEnd').value=it.end||'';$('#fNote').value=it.note||'';$('#fMore').open=!!it.note;
   const rec=isRec(it),date=rec?addDays(sun,Number(it.day)):'';
-  setWeek(rec?it.week:'date');
+  setWeek(rec?it.week:'date');$('#fUntil').value=rec&&isoOk(it.until)?it.until:'';
   dated=isDated();$('#fDate').value=it.date||date;$('#fCourse').value=courseOk(it.course)?it.course:'';$('#fStatus').value=dueSt(it);
   endTouched=false;prevS=$('#fStart').value;prevE=$('#fEnd').value;preKey='';
   $('#fSkip').hidden=!rec;$('#fSkip').dataset.date=date;$('#fSkip').textContent=rec?'דילוג ב-'+dm(date):'';
@@ -1757,7 +1766,7 @@ function openEdit(id,sun=viewSun){ // sun: the week of the clicked occurrence
 }
 function readForm(){
   const kind=getKind(),date=isDated()?$('#fDate').value:'';
-  return{kind,title:$('#fTitle').value.trim(),day:isoOk(date)?dow(date):Number($('#fDay').value),date,course:$('#fCourse').value,status:$('#fStatus').value,start:$('#fStart').value,end:$('#fEnd').value,week:getWeek(),note:$('#fNote').value.trim(),updated:Date.now()};
+  return{kind,title:$('#fTitle').value.trim(),day:isoOk(date)?dow(date):Number($('#fDay').value),date,course:$('#fCourse').value,status:$('#fStatus').value,start:$('#fStart').value,end:$('#fEnd').value,week:getWeek(),until:getWeek()==='date'||kind==='due'||kind==='task'?'':$('#fUntil').value,note:$('#fNote').value.trim(),updated:Date.now()};
 }
 function validate(d){
   if(d.kind==='task')return d.title?'':'כתוב מה לעשות';
@@ -1765,6 +1774,7 @@ function validate(d){
   if(d.kind==='due')return'';
   if(!okTime(d.start)||!okTime(d.end))return'צריך שעת התחלה ושעת סיום.';
   if(d.start===d.end)return'שעת הסיום זהה לשעת ההתחלה.';
+  if(isoOk(d.until)){const pv=editing&&items.find(x=>x.id===editing),f=pv&&isRec(pv)?addDays(sunOf(isoOk(pv.from)?pv.from:REC0),d.day):addDays(editSun,d.day);if(lastOcc(d.until,d.day)<f)return'תאריך הסיום לפני הפעם הראשונה ('+dmy(f)+')'}
   const[s,e]=span(d.start,d.end);if(e-s>14*60)return'פריט אחד לא יכול להימשך יותר מ-14 שעות. אם הסיום אחרי חצות, זה תקין עד 14 שעות.';
   return'';
 }
@@ -1776,7 +1786,7 @@ function hint(){preMark();
   if(!okTime(d.start)||!okTime(d.end)||d.start===d.end){h.className='hint';h.textContent='בחר שעת התחלה וסיום. סיום מוקדם מההתחלה נחשב עד אחרי חצות.';return}
   const[s,e]=span(d.start,d.end);
   const hits=[],pv=editing&&items.find(x=>x.id===editing),det=pv&&isRec(pv)&&d.week==='date',its=det?items.map(x=>x===pv?{...x,skip:[...(x.skip||[]),$('#fSkip').dataset.date]}:x):items; // detaching one occurrence: compare with the items as they will be saved (the series stays, minus that date); otherwise the edited item itself is left out
-  const suns=d.week==='date'?[sunOf(d.date)]:[editSun,addDays(editSun,7)]; // a weekly item: this week and the next (an off day or a one-off can hide a clash in one of them)
+  const suns=d.week==='date'?[sunOf(d.date)]:[editSun,addDays(editSun,7)].filter(w=>!isoOk(d.until)||w<=sunOf(lastOcc(d.until,d.day))); // a weekly item: this week and the next (an off day or a one-off can hide a clash in one of them)
   suns.forEach(w=>evsForWeek(w,its,det?null:editing).forEach(o=>{if(!o.cancelled&&o.d===d.day&&s<o.e&&o.s<e){const t=`${o.title} (${ltr(tr(o.s,o.e))})`;if(!hits.includes(t))hits.push(t)}}));
   const len=(e-s===60?'שעה':hrs(e-s)+' שעות')+(e>1440?' · נגמר אחרי חצות':'');
   const pre=det?`רק ב-${dm(d.date)} · שאר הסדרה נשארת כל שבוע · `:''; // unticking "חוזר כל שבוע" on a series moves only this date

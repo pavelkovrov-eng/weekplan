@@ -729,3 +729,16 @@ test('restorePlan: backup file (#setBackup / store format) against the app items
   const own=core.restorePlan(core.itemsToStore(items),items);assert.deepEqual([own.add,own.replace,own.same,own.ops.length],[0,0,3,0]);
   for(const bad of [null,undefined,'x',[],{},{v:2,items:{}},{items:{}}]){const r=core.restorePlan(bad,items);assert.equal(r.ok,false);assert.deepEqual(r.ops,[])}
 });
+
+test('a weekly item with an end date (until)',()=>{
+  const f={kind:'other',title:'x',day:3,start:'16:00',end:'19:30',week:'both',note:'',updated:1};
+  assert.ok(!('until' in core.toDoc({...f,until:''},'2026-12-13')));
+  const d={...core.toDoc({...f,until:'2027-01-15'},'2026-12-13'),id:'a'};   // a Friday: the last Wednesday before it
+  assert.equal(d.until,'2027-01-13');
+  const n=(doc,w)=>core.evsForWeek(w,[doc]).filter(e=>e.src==='user').map(e=>e.date).join();
+  assert.equal(n(d,'2027-01-10'),'2027-01-13');assert.equal(n(d,'2027-01-17'),'');
+  assert.equal(n({...d,day:5},'2027-01-10'),'2027-01-15');                    // moved to a later weekday: the last week stays
+  assert.equal(n({...d,until:undefined},'2027-01-17'),'2027-01-20');          // no end: goes on
+  assert.equal(core.lastOcc('2027-01-13',3),'2027-01-13');assert.equal(core.lastOcc('2027-01-12',3),'2027-01-06');
+  assert.equal(core.detach(d,{...f,week:'date',date:'2026-12-24'},'2026-12-20','2026-12-23').series.until,'2027-01-13');
+});
